@@ -29,12 +29,15 @@ namespace Etiket.SolidWorks
     return sonuc;
    }
   }
-  public IEnumerable<KaydetmeIslemi> BekleyenleriOku()
+  public IEnumerable<KaydetmeIslemi> BekleyenleriOku()=>BekleyenleriOku(null);
+  internal IEnumerable<KaydetmeIslemi> BekleyenleriOku(Action<Guid,Exception> okunamadi)
   {
    foreach(var ad in Directory.GetFiles(klasor,"*.json"))
    {
     if(!Guid.TryParse(Path.GetFileNameWithoutExtension(ad),out var id))continue;
-    var islem=Oku(id); // Bozuk günlük sessizce atlanmaz.
+    KaydetmeIslemi islem;
+    try{islem=Oku(id);}
+    catch(Exception h) when(okunamadi!=null){okunamadi(id,h);continue;}
     if(islem.Asama!="Onaylandi"&&islem.Asama!="Iptal")yield return islem;
    }
   }

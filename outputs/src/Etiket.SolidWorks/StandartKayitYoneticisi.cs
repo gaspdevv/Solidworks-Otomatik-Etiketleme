@@ -41,7 +41,7 @@ namespace Etiket.SolidWorks
    if(KaydedilenAdKurali.MerkeziAdMi(i.AyrilanDosyaAdi,Path.GetFileName(i.GercekDosya)))
    {yonetici.DogrulanmisOtomatikKaydiTamamla(i,i.GercekDosya);}
    else yonetici.OzelAdlaKaydetmeTamamlandi(i,i.GercekDosya,true,i.GercekDosya);
-   SonucuAl();
+   if(yonetici.ArkaPlanSonucu)Bekleyen=null;else SonucuAl();
   }
   public void SonucuTekrarDene()
   {
@@ -49,6 +49,11 @@ namespace Etiket.SolidWorks
    var i=Bekleyen;var kalici=gunluk.Oku(i.IslemId);
    var sonuc=new KayitSonucuToparlama(gunluk,yonetici).Tamamla(i.IslemId);i.Asama=sonuc.Asama;
    SonucuAl();
+  }
+  public void PencereKapandi()
+  {
+   // Kesinleşmemiş yazım niyeti günlükte kalır. Yeni pencere kendi bağlamıyla açılır.
+   if(yonetici.ArkaPlanSonucu)Bekleyen=null;
   }
   void SonucuAl(){if(Bekleyen?.Asama=="Onaylandi"||Bekleyen?.Asama=="Iptal")Bekleyen=null;}
  }

@@ -16,8 +16,11 @@ namespace Etiket.SolidWorks
   [DataMember] public string GercekDosya {get;set;}="";
   [DataMember] public string KaynakDosya {get;set;}="";
   [DataMember] public string KayitSHA256 {get;set;}="";
+  [DataMember(EmitDefaultValue=false)] public bool KlasikKayitDogrulandi {get;set;}
+  [DataMember(EmitDefaultValue=false)] public bool KayitAnindaDogrulandi {get;set;}
   [DataMember] public long KayitBoyutu {get;set;}
   [DataMember] public string KayitKanitiZamani {get;set;}="";
+  [DataMember(EmitDefaultValue=false)] public string KuyruktanAyrilmaNedeni {get;set;}
   [DataMember] public string Asama {get;set;}="AdBekleniyor";
   [DataMember] public KaydetmeBicimi KaydetmeBicimi {get;set;}
  }

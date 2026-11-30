@@ -54,7 +54,7 @@ namespace Etiket.SolidWorks
    // Sadece SolidWorks'ün gerçekten açtığı, yolu ve dosya içi kimliği eşleşen belge.
    var yol=bilinenYol??model.GetPathName();if(string.IsNullOrWhiteSpace(yol))return;
    // İlgili bekleyen işlem yoksa yüklenen modelin custom property API'sine dokunmayın.
-   var adaylar=gunluk.BekleyenleriOku().Where(x=>x.KaydetmeBicimi!=KaydetmeBicimi.BagimsizBilesen&&x.KaydetmeBicimi!=KaydetmeBicimi.StandartPencere&&(x.Asama=="Ayrildi"||x.Asama=="Kaydedildi")&&DosyaAdiKurali.AyniYol(x.HedefDosya,yol)).ToArray();
+   var adaylar=gunluk.BekleyenleriOku((id,h)=>KayitOlayTanisi.Yaz("GunlukIncelemeGerekli","islem="+id+" "+h.Message)).Where(x=>x.KaydetmeBicimi!=KaydetmeBicimi.BagimsizBilesen&&x.KaydetmeBicimi!=KaydetmeBicimi.StandartPencere&&(x.Asama=="Ayrildi"||(x.Asama=="Kaydedildi"&&!KayitDosyaKaniti.Var(x)))&&DosyaAdiKurali.AyniYol(x.HedefDosya,yol)).ToArray();
    if(adaylar.Length==0)return;
    KayitOlayTanisi.Yaz("BelgeIslemOzelligiOkunuyor",yol);
    var islemMetni=OzelligiOku(out _);
@@ -137,7 +137,7 @@ namespace Etiket.SolidWorks
       if(!standartPencereAktif()&&!string.IsNullOrWhiteSpace(model.GetPathName())&&DosyaAdiKurali.AyniYol(model.GetPathName(),dosyaAdi))return 0;
       if(standartKayit.HedefEslesiyor(dosyaAdi)||(standartPencereAktif()&&standartKayit.KaydetmeOncesiYolEslesiyor(dosyaAdi)))return 0;bildir("Native kayıt hedefi değişti; işlem korundu.");return 1;
      }
-     try{standartKayit.SonucuTekrarDene();}catch(Exception h){bildir("Önceki merkezi sonuç bekliyor. Dosya yeniden yazılmadı; işlem kimliği korundu. "+h.Message);return 1;}
+     if(!standartPencereAktif())standartKayit.PencereKapandi();
     }
     return 0; // Mevcut dosyada Ctrl+S: HTTP/ad ayırma yok.
    }
@@ -150,7 +150,7 @@ namespace Etiket.SolidWorks
     var yol=model.GetPathName();
     if(string.IsNullOrWhiteSpace(yol))return 0; // İlk Save native FileSaveAsNotify2'ye ilerler.
     // Elle adlandırılmış mevcut dosyada normal Save merkezi kayıt veya yeni numara üretmez.
-    if(bekleyen!=null&&bekleyen.Asama=="Kaydedildi")
+    if(!yonetici.ArkaPlanSonucu&&bekleyen!=null&&bekleyen.Asama=="Kaydedildi")
     {
      try{yonetici.KaydetmeTamamlandi(bekleyen,bekleyen.HedefDosya);bekleyen=null;}
      catch(Exception h){bildir("Dosya adı korunuyor; merkezi onay bekliyor. "+h.Message);}
@@ -176,7 +176,7 @@ namespace Etiket.SolidWorks
      KayitOlayTanisi.Yaz("StandartKayitTamamlandi","islem="+i.IslemId+" durum="+i.Asama+" kaydetmeTuru="+kaydetmeTuru+" hedef="+i.GercekDosya);
     }
     catch(Exception h){KayitOlayTanisi.Yaz("StandartKayitHatasi","islem="+i.IslemId+" asama="+i.Asama+" "+h);bildir("Standart kayıt sonucu doğrulanamadı veya merkezi sonuç bekliyor. İşlem kimliği: "+i.IslemId+". "+h.Message);}
-    finally{KaynakOzelliginiGeriYukle();}
+    finally{standartKayit.PencereKapandi();KaynakOzelliginiGeriYukle();}
     return 0;
    }
    if(programatikKopya)return 0; // SaveAs3 dönüş değeri + hata kodu doğrulandıktan sonra onaylanır.
@@ -196,7 +196,7 @@ namespace Etiket.SolidWorks
   {
    if(programatikBagimsiz())return 0;
    KayitOlayTanisi.Yaz("FileSavePostCancelNotify","tur="+tur);
-   if(NativeAdDenemePenceresi.StandartKayitAcik){KaynakOzelliginiGeriYukle();return 0;}
+   if(NativeAdDenemePenceresi.StandartKayitAcik){standartKayit.PencereKapandi();KaynakOzelliginiGeriYukle();return 0;}
    if(programatikKopya||kopyaSirada)return 0;
    if(!nativeKaydetmeBekleniyor||bekleyen==null)return 0;
    try{yonetici.IptalEt(bekleyen);bekleyen=null;}
@@ -206,6 +206,11 @@ namespace Etiket.SolidWorks
   }
   public void StandartKaydiHazirla(KaydetmeIslemi islem,string ad)
   {
+   if(yonetici.ArkaPlanSonucu&&standartKayit.Bekliyor)
+   {
+    standartKayit.PencereKapandi();
+    KaynakOzelliginiGeriYukle();
+   }
    if(kapatildi||!aktifMi()||!string.Equals(Path.GetFileName(islem.GercekDosya),BagimsizDosyaAdiKurali.Tamamla(ad,tur),StringComparison.OrdinalIgnoreCase))throw new IOException("Standart kaydın etkin belgesi veya hedef adı değişti.");
    standartKayit.Hazirla(islem,model.GetPathName());
    oncekiYol=model.GetPathName();eskiOzellik=OzelligiOku(out eskiOzellikVardi);ozellikDegisti=true;

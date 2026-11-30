@@ -35,8 +35,13 @@ namespace Pronom.Kurulum
   public const string Kaydet33Dll="FEE4AFDD9BAC14D41795103AE4338B61434C7839B4590089D9F2E34564FCE8A7";
   public const string Kaydet34IlkDll="73FCC77105F23FE5C13FCCCE22EBF98620A14624D56EC3C9E255D5BC0F5A54AE";
   public const string Kaydet34R2Dll="D1EF0F5AB54CC773F1E3B2D0F4F99C313DB7045508B817DF42AE91297D4DC749";
-  public const string YeniDll="6A7CE5D23F3E59A9E92630B6E5AE2703BA5B5F4F94752CC30214F86EBBD6AB03";
-  public static bool BilinenDllMi(string hash)=>hash==EskiDll||hash==PerformansDll||hash==DxfDll||hash==Kaydet25Dll||hash==Kaydet26Dll||hash==Kaydet27Dll||hash==Kaydet28Dll||hash==Kaydet29Dll||hash==Kaydet30Dll||hash==Kaydet31Dll||hash==Kaydet32Dll||hash==Kaydet33Dll||hash==Kaydet34IlkDll||hash==Kaydet34R2Dll||hash==YeniDll;
+  public const string Kaydet35Dll="6A7CE5D23F3E59A9E92630B6E5AE2703BA5B5F4F94752CC30214F86EBBD6AB03";
+  public const string Kaydet36Dll="EE5A2FA28A38954CC7E862F269BD939DDD82F952F7E3B9226DBD123751ABDA8F";
+  public const string Kaydet37Dll="ADC8B4A9CBA985BEED59CF9BC3ED87F609B40E1C0BBAF8705BB1549CF6A32F50";
+  public const string Kaydet38IlkDll="574D35307E60310D6E24E406F67388BCF4B9BD5635141AC965EE09A0BBD382BF";
+  public const string Kaydet38R2Dll="E6C2E4AA4142025CA4610DEA5236E5C1EE7532175A52FCAE5E38E5D89BAEEADA";
+  public const string YeniDll="EFEE291F926357AE0DD3F0238CA514DFB4C1C686CF35EED5057D0DBDC930D745";
+  public static bool BilinenDllMi(string hash)=>hash==EskiDll||hash==PerformansDll||hash==DxfDll||hash==Kaydet25Dll||hash==Kaydet26Dll||hash==Kaydet27Dll||hash==Kaydet28Dll||hash==Kaydet29Dll||hash==Kaydet30Dll||hash==Kaydet31Dll||hash==Kaydet32Dll||hash==Kaydet33Dll||hash==Kaydet34IlkDll||hash==Kaydet34R2Dll||hash==Kaydet35Dll||hash==Kaydet36Dll||hash==Kaydet37Dll||hash==Kaydet38IlkDll||hash==Kaydet38R2Dll||hash==YeniDll;
   public static int[] SolidWorksKurulumYillari(Func<int,string> klasorOku,Func<string,bool> dosyaVar)
   {
    if(klasorOku==null||dosyaVar==null)throw new ArgumentNullException();
@@ -72,7 +77,7 @@ namespace Pronom.Kurulum
   {
    if(!Uri.TryCreate((metin??"").Trim().TrimEnd('/')+"/",UriKind.Absolute,out var u)
     ||(u.Scheme!="http"&&u.Scheme!="https")||!string.IsNullOrEmpty(u.UserInfo)||!string.IsNullOrEmpty(u.Query)||!string.IsNullOrEmpty(u.Fragment)||u.AbsolutePath!="/")
-    throw new ArgumentException("Merkez adresini http://192.0.2.10:5082 biçiminde yazın.");
+    throw new ArgumentException("Merkez adresini http://127.0.0.1:5082 biçiminde yazın.");
    if(u.Host=="0.0.0.0")throw new ArgumentException("Merkezin belirli adresini yazın.");
    return u;
   }

@@ -50,9 +50,9 @@ namespace Etiket.SolidWorks
     adim="Kullanıcı ayarı ve işlem günlüğü";
     servisAdresi=EklentiAyarlari.ApiAdresi();servis=new HttpAdServisi(servisAdresi);
     gunluk=new KaliciIslemGunlugu(Path.Combine(EklentiAyarlari.KullaniciKlasoru,"Islemler"));
-    yonetici=new KaydetmeIslemYoneticisi(servis,gunluk);
     var adres=servisAdresi;
-    iptalSirasi=new IptalGonderimSirasi(gunluk,()=>new HttpAdServisi(adres));
+    iptalSirasi=new IptalGonderimSirasi(gunluk,()=>new HttpAdServisi(adres),onaylariGonder:true);
+    yonetici=new KaydetmeIslemYoneticisi(servis,gunluk,()=>iptalSirasi?.Baslat());
     iptalSayaci=new System.Windows.Forms.Timer{Interval=15000};
     iptalSayaci.Tick+=(s,e)=>iptalSirasi?.Baslat();iptalSayaci.Start();iptalSirasi.Baslat();
     // Native araçlar yalnızca Bağımsız Yap çağrısında oluşturulur.
@@ -76,7 +76,7 @@ namespace Etiket.SolidWorks
     olaylar=(SldWorks)ThisSW;olaylar.FileOpenNotify2+=BelgeAcilmayaBasladi;olaylar.DocumentLoadNotify2+=BelgeYuklendi;olaylar.FileNewNotify2+=YeniBelge;olaylar.FileOpenPostNotify+=BelgeAcildi;olaylar.OnIdleNotify+=BosZaman;
     olaylar.PromptForFilenameNotify+=DosyaAdiIstendi;olaylar.CommandOpenPreNotify+=KomutAciliyor;olaylar.CommandCloseNotify+=KomutKapandi;
     adim="Açık belgelerin olaylarını bağlama";
-    belgeTaramasi.Iste();KayitOlayTanisi.Yaz("EklentiHazir",revizyon+" tani=35-solidworks-2027 ornek="+ornekKimligi+"");return true;
+    belgeTaramasi.Iste();KayitOlayTanisi.Yaz("EklentiHazir",revizyon+" tani=39-kayit-kuyrugu ornek="+ornekKimligi+"");return true;
    }
    catch(Exception h){Bildir("Pronom eklentisi başlatılamadı. Adım: "+adim+". "+h.Message+" ("+h.GetType().Name+", 0x"+h.HResult.ToString("X8")+")");DisconnectFromSW();return false;}
   }
@@ -138,10 +138,11 @@ namespace Etiket.SolidWorks
       if(!adaptor.SecimGecerliMi()||!DosyaAdiKurali.AyniYol(adaptor.KaynakYolu,onerilen))throw new InvalidOperationException("Seçili kaynak bileşen doğrulanamadı.");
       kayit=(i,ad)=>BagimsizKaydiYaz(i,ad,adaptor);
      }
+     KapaliBagimsizPencereyiDevret();
      if(nativeAd==null)nativeAd=new NativeAdDenemePenceresi(yonetici);
      nativeAd.Hazirla(belgeTuru==(int)swDocumentTypes_e.swDocPART?"P":belgeTuru==(int)swDocumentTypes_e.swDocASSEMBLY?"M":"X",onerilen,kayit,Bildir);
     }
-    catch(Exception h){Bildir("Native ad denemesi: "+h.Message+" Dosya kaydetmeyin; İptal seçin.");}
+    catch(Exception h){KayitOlayTanisi.Yaz("BagimsizPencereHatasi",h.ToString());Bildir("Bağımsız kayıt hazırlanamadı: "+h.Message+" Dosya kaydetmeyin; İptal seçin.");}
    if(acKaydet==0&&neden==DosyaAdiIstegiIptal&&nativeAd?.RezervasyonBekliyor==true&&nativeAd.IptalEslesiyor(onerilen))
     try{nativeAd.IptalEt();}catch(Exception h){Bildir("Deneme iptali bekliyor; işlem kimliği korundu. "+h.Message);}
    if(acKaydet==0&&neden==(int)swPrompForFilenameCause_e.swMakeComponentIndependent)try{if(nativeTani==null)nativeTani=new NativePencereTanisi();nativeTani.Baslat();}catch(Exception h){KayitOlayTanisi.Yaz("NativeTaniHatasi",h.Message);}
@@ -189,9 +190,10 @@ namespace Etiket.SolidWorks
    if(secimVardi&&!yuklemeDurumu.BilesenSecimiSuruyor)KayitOlayTanisi.Yaz("BilesenSecimiBitti","kapananKomut="+komut);
    if(komut==3494&&!bagimsizYazimCalisiyor)try
    {
+    var kuyrukIslemi=nativeAd?.DevreHazirIslem;
     var kayit=nativeAd?.KayitKapanisiniAl();nativeAd?.KomutKapanisiniTamamla();nativeTani?.Durdur();nativeAd?.Dispose();
     KayitOlayTanisi.Yaz("BagimsizKuyrukDevir","eylem="+(kayit!=null)+" komutlar="+yuklemeDurumu.BekleyenKomutlar+" secim="+yuklemeDurumu.BilesenSecimiSuruyor);
-    if(kayit!=null){bagimsizSirasi.Ekle(kayit,true);KuyrukTanisiniBaslat();}
+    if(kayit!=null)BagimsizIsiAl(kayit,kuyrukIslemi);
    }catch(Exception h){KayitOlayTanisi.Yaz("NativeAdTemizlikHatasi",h.Message);}
    if(komut==2||komut==620)try{standartAd?.KomutKapanisiniTamamla();standartAd?.Dispose();}catch(Exception h){KayitOlayTanisi.Yaz("StandartTemizlikHatasi",h.ToString());}
    return 0;
@@ -216,6 +218,12 @@ namespace Etiket.SolidWorks
   }
   int BosZaman()
   {
+   BagimsizSureyiKontrolEt();
+   if(standartAd?.KapaliPencereSonucuBekliyor==true)
+   {
+    try{standartAd.KomutKapanisiniTamamla();standartAd.Dispose();}
+    catch(Exception h){KayitOlayTanisi.Yaz("StandartTemizlikHatasi",h.ToString());}
+   }
    if(nativeAd?.KapanisTakibiVar==true)
    {
     var durum=nativeAd.KapanisTanisi+" guvenli="+yuklemeDurumu.Guvenli+" komutlar="+yuklemeDurumu.BekleyenKomutlar;
@@ -224,27 +232,17 @@ namespace Etiket.SolidWorks
    // SW2020, Bagimsiz Yap icin CommandOpenPre/CommandClose gondermeyebilir.
    // Kendi izlenen pencerenin kapanisi WM_NCDESTROY veya !IsWindow ile dogrulanir.
    // Zaman asimi, pencere basligi veya tahmini komut kapanisi kullanilmaz.
-   if(!idleIslemiCalisiyor&&!bagimsizYazimCalisiyor&&nativeAd?.KapaliPencereSonucuBekliyor==true&&standartAd?.Aktif!=true&&BagimsizArayuzKapisi.Sorgulanabilir())
-   {
-    idleIslemiCalisiyor=true;
-    try
-    {
-     uygulama.GetRunningCommandInfo(out var kapananKomut,out var kapananBaslik,out var komutAktif);
-     if(komutAktif)return 0; // Kapali dosya penceresi, baska etkin komutu bitirmis sayilmaz.
-     var kayit=nativeAd.KayitKapanisiniAl();nativeAd.KomutKapanisiniTamamla();nativeTani?.Durdur();nativeAd.Dispose();
-     KayitOlayTanisi.Yaz("BagimsizNativeKapanisDevri","eylem="+(kayit!=null)+" komutlar="+yuklemeDurumu.BekleyenKomutlar);
-     if(kayit!=null){bagimsizSirasi.Ekle(kayit,true);KuyrukTanisiniBaslat();}
-    }
+   if(!idleIslemiCalisiyor&&!bagimsizYazimCalisiyor)
+    try{KapaliBagimsizPencereyiDevret();}
     catch(Exception h){KayitOlayTanisi.Yaz("NativeAdTemizlikHatasi",h.ToString());}
-    finally{idleIslemiCalisiyor=false;}
-   }
    // Bağımsız kayıt, genel belge taraması/kopya kuyruğundan ayrı yürütülür.
    // Eski bir komut/yerleştirme bildirimi bu işin ilerlemesini engelleyemez.
+   if(idleIslemiCalisiyor||bagimsizYazimCalisiyor||nativeAd?.Aktif==true||standartAd?.Aktif==true)
+   {bagimsizSirasi.GozlemiGecersizKil();return 0;}
    if(bagimsizSirasi.Bekliyor)
    {
     kuyrukIdleSayisi++;
-    if(idleIslemiCalisiyor||bagimsizYazimCalisiyor||nativeAd?.Aktif==true||standartAd?.Aktif==true)
-    {bagimsizSirasi.GozlemiGecersizKil();return 0;}
+    if(kurtarmaPenceresi!=null){bagimsizSirasi.GozlemiGecersizKil();return 0;}
     idleIslemiCalisiyor=true;
     try
     {
@@ -256,11 +254,15 @@ namespace Etiket.SolidWorks
       aktif=arayuzAktif;
      }
      if(bagimsizSirasi.Dene(pencereGuvenli,aktif))
+     {
       KayitOlayTanisi.Yaz("BagimsizSiraTamamlandi","idle="+kuyrukIdleSayisi+" gecmisKomutlar="+yuklemeDurumu.BekleyenKomutlar);
+      return 0;
+     }
+     // İlk güvenli turu kesmeden ikinci boşluk gözlemini al.
+     if(pencereGuvenli&&aktif==false)return 0;
     }
     catch(Exception h){bagimsizSirasi.GozlemiGecersizKil();KayitOlayTanisi.Yaz("BagimsizSiraHatasi",h.ToString());}
     finally{idleIslemiCalisiyor=false;if(!bagimsizSirasi.Bekliyor)KuyrukTanisiniDurdur();}
-    return 0;
    }
    if(bosZamanIslemleri.Count>0)kuyrukIdleSayisi++;
    if(idleIslemiCalisiyor||(!(belgeTaramasi?.Bekliyor??false)&&bosZamanIslemleri.Count==0))return 0;
@@ -302,13 +304,12 @@ namespace Etiket.SolidWorks
     }
    }
    catch(Exception h){KayitOlayTanisi.Yaz("BosZamanHatasi",h.ToString());Bildir("Ertelenen eklenti işlemi tamamlanamadı: "+h.Message);}
-   finally{idleIslemiCalisiyor=false;if(bosZamanIslemleri.Count==0)KuyrukTanisiniDurdur();}
+   finally{idleIslemiCalisiyor=false;if(!bagimsizSirasi.Bekliyor&&bosZamanIslemleri.Count==0)KuyrukTanisiniDurdur();}
    return 0;
   }
   void KuyrukTanisiniBaslat()
   {
    KuyrukTanisiniDurdur();kuyrukIdleSayisi=0;kuyrukSorguSayisi=0;kuyrukTaniSayisi=0;kuyrukSonSorgu="sorgulanmadi";
-   if(!KayitOlayTanisi.Acik)return;
    // UI zamanlayıcısı yalnızca yerel sayaçları okur: CAD/COM/HTTP veya kuyruk çalıştırma yok.
    // OnIdle gelmiyorsa da bunu ayırt eder. En çok bir dakika / 12 satır.
    kuyrukTaniSayaci=new System.Windows.Forms.Timer{Interval=5000};
@@ -316,9 +317,53 @@ namespace Etiket.SolidWorks
   }
   void KuyrukTaniTick(object sender,EventArgs e)
   {
-   if((!bagimsizSirasi.Bekliyor&&bosZamanIslemleri.Count==0)||!KayitOlayTanisi.Acik){KuyrukTanisiniDurdur();return;}
+   BagimsizSureyiKontrolEt();
+   if(!bagimsizSirasi.Bekliyor&&bosZamanIslemleri.Count==0){KuyrukTanisiniDurdur();return;}
+   if(!KayitOlayTanisi.Acik)return;
    KayitOlayTanisi.Yaz("BagimsizKuyrukBekliyor","kuyruk="+(bosZamanIslemleri.Count+(bagimsizSirasi.Bekliyor?1:0))+" idle="+kuyrukIdleSayisi+" sorgu="+kuyrukSorguSayisi+" son="+kuyrukSonSorgu+" komutlar="+yuklemeDurumu.BekleyenKomutlar+" secim="+yuklemeDurumu.BilesenSecimiSuruyor+" sahip="+yuklemeDurumu.SecimiBaslatanKomut+" guvenli="+yuklemeDurumu.Guvenli+" dogrulanabilir="+yuklemeDurumu.KomutDogrulanabilir+" idleCalisiyor="+idleIslemiCalisiyor);
-   if(++kuyrukTaniSayisi>=12)KuyrukTanisiniDurdur();
+   kuyrukTaniSayisi++;
+   if(kuyrukTaniSayisi>=12&&!bagimsizSirasi.Bekliyor)KuyrukTanisiniDurdur();
+  }
+  void KapaliBagimsizPencereyiDevret()
+  {
+   if(nativeAd?.KapaliPencereSonucuBekliyor!=true)return;
+   // Pencere durumunu bırakmak CAD çağrısı değildir. Yazım ayrı UI kontrolünü bekler.
+   var kuyrukIslemi=nativeAd.DevreHazirIslem;
+   var kayit=nativeAd.KayitKapanisiniAl();
+   nativeAd.KomutKapanisiniTamamla();nativeTani?.Durdur();nativeAd.Dispose();
+   KayitOlayTanisi.Yaz("BagimsizNativeKapanisDevri","eylem="+(kayit!=null)+" komutlar="+yuklemeDurumu.BekleyenKomutlar);
+   if(kayit!=null)BagimsizIsiAl(kayit,kuyrukIslemi);
+  }
+  void BagimsizIsiAl(Action kayit,KaydetmeIslemi islem)
+  {
+   BagimsizIsiAyir("Daha yeni bir bağımsız kayıt başlatıldı.");
+   bagimsizSirasi.Ekle(kayit,true,DateTimeOffset.UtcNow.AddSeconds(15),islem);
+   KuyrukTanisiniBaslat();
+  }
+  void BagimsizSureyiKontrolEt()
+  {
+   var bekleyen=bagimsizSirasi.BekleyenIslem;
+   if(!bagimsizSirasi.SureDoldu(DateTimeOffset.UtcNow))return;
+   AyrilanIsiNotEt(bekleyen,"SolidWorks yazımı zamanında başlatamadı.");
+  }
+  bool BagimsizIsiAyir(string neden)
+  {
+   var bekleyen=bagimsizSirasi.BekleyenIslem;
+   if(!bagimsizSirasi.YazilmamisIsiCikar())return false;
+   AyrilanIsiNotEt(bekleyen,neden);
+   return true;
+  }
+  void AyrilanIsiNotEt(KaydetmeIslemi bekleyen,string neden)
+  {
+   if(bekleyen==null)return;
+   KayitOlayTanisi.Yaz("BagimsizKuyruktanAyrildi","islem="+bekleyen.IslemId+" hedef="+bekleyen.GercekDosya+" "+neden);
+   try
+   {
+    var kayit=gunluk.Oku(bekleyen.IslemId);
+    if(kayit.Asama!="BagimsizKuyrukta")return;
+    kayit.KuyruktanAyrilmaNedeni=neden;gunluk.Yaz(kayit);
+   }
+   catch(Exception h){KayitOlayTanisi.Yaz("KuyrukGünlüğüHatası","islem="+bekleyen.IslemId+" "+h);}
   }
   void KuyrukTanisiniDurdur()
   {
@@ -355,7 +400,7 @@ namespace Etiket.SolidWorks
    var yol=model.GetPathName();KayitOlayTanisi.Yaz("BelgeBaglandi","tur="+tur+" ad="+yol);
    kayitOncesiBaglama.Baglandi(yol);
    // Tarama artık ayrı OnIdle turunda, SaveAs3 çağrısı bittikten sonra çalışır.
-   if(!toparla)return; // Save öncesi yalnızca olay bağlantısı: toparlanma/HTTP yok.
+   if(!toparla)return; // Save öncesi yalnızca olay bağlantısı.
    KayitOlayTanisi.Yaz("BelgeToparlamaBasladi","");
    try{bag.BekleyenOnayiToparla(yol);}catch(Exception h){KayitOlayTanisi.Yaz("BelgeToparlamaHatasi",h.ToString());Bildir("Bekleyen kayıt onayı tamamlanamadı; günlük korundu. "+h.Message);}
    KayitOlayTanisi.Yaz("BelgeToparlamaBitti","");
@@ -367,7 +412,9 @@ namespace Etiket.SolidWorks
    if(KayitToparlamaEtkin()==0)return;
    if(kurtarmaPenceresi!=null&&!kurtarmaPenceresi.IsDisposed){kurtarmaPenceresi.Activate();return;}
    var adres=servisAdresi;
-   kurtarmaPenceresi=new KayitKurtarmaPenceresi(new KayitKurtarmaIslemleri(gunluk,()=>new HttpAdServisi(adres)),iptalSirasi);
+   kurtarmaPenceresi=new KayitKurtarmaPenceresi(new KayitKurtarmaIslemleri(gunluk,()=>new HttpAdServisi(adres)),iptalSirasi,
+    ()=>bagimsizSirasi.BekleyenIslem,
+    id=>bagimsizSirasi.BekleyenIslem?.IslemId==id&&BagimsizIsiAyir("Kullanıcı sıradan çıkardı."));
    kurtarmaPenceresi.ShowDialog();kurtarmaPenceresi.Dispose();kurtarmaPenceresi=null;
   }
   void Bildir(string mesaj)

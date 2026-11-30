@@ -47,7 +47,7 @@ namespace Pronom.Kurulum
    foreach(var p in new[]{"../disari","C:\\disari","x:disari"})Ret(()=>KurulumCekirdegi.AltYol(root,p),"Klasor disina cikilamaz.");
    foreach(var u in new[]{"file:///C:/test","http://u:p@localhost:5082","http://localhost:5082/api/health","http://localhost:5082/?x=1","http://0.0.0.0:5082"})
     Ret(()=>KurulumCekirdegi.ApiAdresi(u),"Yanlis API reddi.");
-   Ok(KurulumCekirdegi.ApiAdresi("http://192.0.2.10:5082").AbsoluteUri=="http://192.0.2.10:5082/","API normallesmeli.");
+   Ok(KurulumCekirdegi.ApiAdresi("http://127.0.0.1:5082").AbsoluteUri=="http://127.0.0.1:5082/","API normallesmeli.");
    var hedef=Path.Combine(root,"temiz");string kayit=null;int geri=0;
    KurulumCekirdegi.MakineDosyalari(kaynak,hedef,p=>kayit=p,p=>geri++,()=>{});
    Ok(kayit==Path.Combine(hedef,"Pronom.SolidWorks.dll")&&geri==0,"Temiz kurulumu kayit izlemeli.");
@@ -68,7 +68,7 @@ namespace Pronom.Kurulum
    Ret(()=>KurulumCekirdegi.MakineDosyalari(kaynak,yabanci,p=>{},p=>{},()=>{}),"Yabanci DLL reddi.");
    var local=Path.Combine(root,"kullanici");Directory.CreateDirectory(Path.Combine(local,"Islemler"));
    var journal=Path.Combine(local,"Islemler","korunan.json");File.WriteAllText(journal,"KORU");object startup=null;
-   var uri=KurulumCekirdegi.ApiAdresi("http://192.0.2.10:5082");
+   var uri=KurulumCekirdegi.ApiAdresi("http://127.0.0.1:5082");
    KurulumCekirdegi.KullaniciAyarlari(local,uri,true,()=>startup,x=>startup=x);
    Ok((int)startup==1,"Kendi kullanicisinda baslangic acilmali.");
    Ok(File.ReadAllText(Path.Combine(local,"ApiAdresi.txt"))==uri.AbsoluteUri,"APIyazilmali.");

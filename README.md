@@ -4,8 +4,8 @@
 
 **Otomatik Etiketleme**, parça ve montajlara ortak bir merkezden dosya numarası verir. SolidWorks içindeki normal kayıt akışıyla çalışır; başarılı kayıtlar web arayüzünden aranır ve takip edilir. Küçük ekiplerin aynı numarayı iki kez kullanmadan, dosya adlarını elle yönetmeden çalışması için geliştirilmiştir.
 
-**Güncel sürüm:** Kaydet35 · `2026.11.16.1`
-**Kaynak güncellemesi:** 16 Kasım 2026
+**Güncel sürüm:** Kaydet39 · `2026.11.26.4`
+**Kaynak güncellemesi:** 30 Kasım 2026
 **Hedef:** Windows x64 · SolidWorks 2020–2023 veya 2027 · SQL Server
 
 > Otomatik Etiketleme ile yapay zekâ destekli **SolidWorks Co-Pilot** ayrı eklentilerdir. Bu depo otomatik etiketleme uygulamasının kaynaklarını ve iki paket için kullanılan web indirme arayüzünü içerir. Ayrı Co-Pilot ürününün derlenmiş DLL/EXE dosyaları burada dağıtılmaz.
@@ -25,7 +25,7 @@
 
 Kaydet34 R2, kayıt iptalini önce bilgisayardaki kalıcı günlüğe yazar; merkezi iptal yanıtı kayıt penceresini bekletmez. Arka plan gönderimi aynı işlem kimliğini kullanır. Bağlantı geldiğinde güvenli iptaller tamamlanır.
 
-**Araçlar → Otomatik Etiketleme → Kayıtları toparla** menüsünden bekleyen işlemler görülebilir. Dosya kanıtı doğrulanabilen sonuçlar aynı işlem kimliğiyle tamamlanır; CAD yeniden yazılmaz ve yeni numara ayrılmaz. Belirsiz yazımlar veya kanıtı değişmiş dosyalar otomatik silinmez. Bu araç tüm bekleyen işlemleri sıfırlayan bir düğme değildir.
+**Araçlar → Otomatik Etiketleme → Kayıtları toparla** menüsünden bekleyen işlemler görülebilir. Dosya kanıtı doğrulanabilen sonuçlar aynı işlem kimliğiyle tamamlanır; CAD yeniden yazılmaz ve yeni numara ayrılmaz. Belirsiz yazımlar veya kanıtı değişmiş dosyalar otomatik silinmez. Kaydet39, takılan işlemin toparlanmasını ayrı ele alır ve başka bir belgenin kaydının önünü açar.
 
 Kaydet33'te eklenen bağımsız kayıt kuyruğu korunur. Kendi kayıt penceresi kapandıktan sonra uygun boşta durumda CAD yazımı tek kez yürütülür.
 
@@ -56,11 +56,7 @@ Her indirme paketi `README-KURULUM.txt` içerir. Kurulum/eklenti listesinde eski
 
 ### Ayrı Co-Pilot paketi
 
-Webdeki **Co-Pilot’u indir** bağlantısı tam kurulum/güncelleme ZIP'ine yönelir. Kullanıcı ZIP'i kalıcı klasöre çıkarır, SolidWorks'ü kapatır ve `KURULUM.cmd` dosyasını çalıştırır. Bu klasör kurulumdan sonra taşınmamalı veya silinmemelidir.
-
-[`outputs/copilot-kurulum`](outputs/copilot-kurulum) yalnız bize ait kurulum betiğini, README'yi ve dosya hash manifestini içerir; lisanslı eklenti DLL'leri dahil değildir. Kendi yetkili dağıtımınızı hazırlamak için manifestteki beş DLL'yi `dist/addin-v24` altına yerleştirin ve `Kurulum.ps1 -Dogrula` ile doğrulayın. Co-Pilot'un bu sürümünde dosya numaralandırması kaldırılmıştır. Sohbet için mevcut hesap/Codex bağlantısı ayrıca gerekir; bu paket o bağımlılığı kaldırmaz.
-
-**Kurulum R2:** RegAsm uyarıları işlem çıktısında saklanır; kurulum kararı süreç çıkış kodu ve gerçek CodeBase kontrolüyle verilir. Yeni R2 kurulumunun istemci kabulü hâlâ beklemektedir. Co-Pilot için burada SolidWorks 2020 uyumluluk garantisi verilmez.
+Co-Pilot kaynakları ve paketi hazırlama adımları [SolidWorks Co-Pilot](https://github.com/gaspdevv/Solidworks-Co-Pilot) deposunda yer alır.
 
 ## Kaynaktan derleme
 
@@ -88,7 +84,13 @@ Betik eklentiyi, hedef pencere okuyucusunu ve kurulumu derler; setup'ın kendi k
 
 Önce kendi SQL veritabanınızın şemasını hazırlayın. `outputs/sql` betiklerini inceleyip hedefi doğrulayın; hepsini mevcut veritabanında sırayla çalıştırmayın. Temiz başlangıç ve yedekleme betikleri mevcut veriler için ayrıca planlanmalıdır.
 
-Örnek Windows oturumu bağlantısı:
+Yeni ve boş bir merkezde, SQL yönetim yetkiniz varsa, önce şemayı kurun. Bu betiği mevcut merkezinizin yerine geçmek için kullanmayın.
+
+``powershell
+sqlcmd -S localhost -E -b -i .\outputs\sql\006-temiz-kullanim-kur.sql
+``
+
+Ardından API için Windows oturumu bağlantısını tanımlayın.
 
 ```powershell
 $env:ConnectionStrings__MerkeziVeritabani = 'Server=localhost;Initial Catalog=Pronom_Kullanim;Integrated Security=True;Encrypt=True;TrustServerCertificate=True'

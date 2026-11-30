@@ -22,13 +22,29 @@ namespace Etiket.SolidWorks
   public bool KaydaDevredildi {get;private set;}
   public string BelgeTuru=>bekleyen?.BelgeTuru;
   public string BekleyenAsama=>bekleyen?.Asama??"";
-  public string Hazirla(string tur,string baslangicKlasoru,bool gercekKayit=false,bool standartKayit=false)
+  public string Hazirla(string tur,string baslangicKlasoru,bool gercekKayit=false,bool standartKayit=false,bool hazirlikHatasindaIptal=false)
   {
    if(bekleyen!=null&&bekleyen.Asama=="IptalBekliyor")IptalEt();
    if(KaydaDevredildi)throw new InvalidOperationException("Önceki bağımsız kayıt işleminin sonucu bekleniyor; yeni numara ayrılmadı.");
    if(bekleyen==null)bekleyen=yonetici.Baslat(tur,baslangicKlasoru,standartKayit?KaydetmeBicimi.StandartPencere:gercekKayit?KaydetmeBicimi.BagimsizBilesen:KaydetmeBicimi.FarkliKaydet);
    if(bekleyen.BelgeTuru!=tur)throw new InvalidOperationException("Önce önceki pencere denemesinin iptalini tamamlayın.");
-   return Path.GetFileName(yonetici.AdiAl(bekleyen));
+   try
+   {
+    return Path.GetFileName(yonetici.AdiAl(bekleyen,hedefiDogrula:!yonetici.ArkaPlanSonucu));
+   }
+   catch(Exception hazirlikHatasi) when(hazirlikHatasindaIptal)
+   {
+    // Pencere henüz açılmadı. Ayrılmış olabilecek numarayı aynı kimlikle
+    // iptal kuyruğuna taşı ve sonraki pencerenin kendi işlemini başlatmasını sağla.
+    try{IptalEt();}
+    catch(Exception iptalHatasi)
+    {
+     KayitOlayTanisi.Yaz("NativeHazirlikIptalHatasi","islem="+IslemId+" "+iptalHatasi);
+     throw new IOException(hazirlikHatasi.Message+" İşlem günlüğüne iptal yazılamadı. İşlem: "+IslemId,
+      new AggregateException(hazirlikHatasi,iptalHatasi));
+    }
+    throw;
+   }
   }
   public string HedefKlasoruBagla(string klasor){if(bekleyen==null)throw new InvalidOperationException("Rezervasyon yok.");return yonetici.HedefKlasoruBagla(bekleyen,klasor);}
   public KaydetmeIslemi KaydaAktar(string klasor,string dosyaAdi)
@@ -41,6 +57,8 @@ namespace Etiket.SolidWorks
   }
   public void KayitSonucunuAl()
   {if(bekleyen==null)return;var son=yonetici.SonDurumuOku(bekleyen.IslemId);if(son.Asama=="Onaylandi"||son.Asama=="Iptal"){bekleyen=null;KaydaDevredildi=false;}}
+  public void DevredileniBirak()
+  {if(KaydaDevredildi){bekleyen=null;KaydaDevredildi=false;}}
   public void PencereIptaliniTamamla(bool iptalIstendi)
   {
    if(iptalIstendi&&!KaydaDevredildi)IptalEt();

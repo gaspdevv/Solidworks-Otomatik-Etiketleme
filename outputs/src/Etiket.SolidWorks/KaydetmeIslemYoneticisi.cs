@@ -5,7 +5,11 @@ namespace Etiket.SolidWorks
  public sealed class KaydetmeIslemYoneticisi
  {
   readonly IAdServisi servis;readonly KaliciIslemGunlugu gunluk;
-  public KaydetmeIslemYoneticisi(IAdServisi servis,KaliciIslemGunlugu gunluk){this.servis=servis;this.gunluk=gunluk;}
+  readonly Action merkezSonucunuUyar;
+  public bool ArkaPlanSonucu=>merkezSonucunuUyar!=null;
+  public KaydetmeIslemYoneticisi(IAdServisi servis,KaliciIslemGunlugu gunluk):this(servis,gunluk,null){}
+  public KaydetmeIslemYoneticisi(IAdServisi servis,KaliciIslemGunlugu gunluk,Action merkezSonucunuUyar)
+  {this.servis=servis;this.gunluk=gunluk;this.merkezSonucunuUyar=merkezSonucunuUyar;}
   public KaydetmeIslemi Baslat(string tur,string klasor,KaydetmeBicimi bicim=KaydetmeBicimi.FarkliKaydet)
   {
    if(tur!="P"&&tur!="M")throw new ArgumentException("Belge türü geçersiz.");
@@ -15,7 +19,8 @@ namespace Etiket.SolidWorks
    gunluk.Yaz(islem); // Kimlik ilk HTTP isteğinden önce kalıcıdır.
    return islem;
   }
-  public string AdiAl(KaydetmeIslemi islem)
+  public string AdiAl(KaydetmeIslemi islem)=>AdiAl(islem,true);
+  internal string AdiAl(KaydetmeIslemi islem,bool hedefiDogrula)
   {
    var kaliciAsama=gunluk.Oku(islem.IslemId).Asama;
    if(kaliciAsama!="AdBekleniyor"&&kaliciAsama!="Ayrildi")throw new InvalidOperationException("Kalıcı işlem yeni ad ayırma aşamasında değil.");
@@ -24,7 +29,7 @@ namespace Etiket.SolidWorks
    if(yanit.IslemId!=islem.IslemId||!DosyaAdiKurali.Gecerli(yanit.DosyaAdi,islem.BelgeTuru)||yanit.Durum!="Ayrildi")
     throw new InvalidDataException("Merkezi işlem sonucu beklenen durumla uyuşmuyor; yeni kimlik oluşturulmadı.");
    var hedef=Path.Combine(islem.HedefKlasor,yanit.DosyaAdi);
-   if(File.Exists(hedef)||Directory.Exists(hedef))throw new IOException("Hedef ad zaten mevcut. Üzerine yazılmayacak.");
+   if(hedefiDogrula&&(File.Exists(hedef)||Directory.Exists(hedef)))throw new IOException("Hedef ad zaten mevcut. Üzerine yazılmayacak.");
    islem.HedefDosya=hedef;islem.AyrilanDosyaAdi=yanit.DosyaAdi;islem.Asama="Ayrildi";gunluk.Yaz(islem);return hedef;
   }
   public string HedefKlasoruBagla(KaydetmeIslemi islem,string klasor)
@@ -59,10 +64,14 @@ namespace Etiket.SolidWorks
    var ayrilan=string.IsNullOrWhiteSpace(kalici.AyrilanDosyaAdi)?Path.GetFileName(kalici.HedefDosya):kalici.AyrilanDosyaAdi;
    if(KaydedilenAdKurali.MerkeziAdMi(ayrilan,Path.GetFileName(gercekYol)))throw new InvalidOperationException("Ayrılan otomatik ad için normal onay akışı kullanılmalı.");
    // Dosya ve referans doğrulanmıştır; ayrılan otomatik ad kullanılmamıştır.
-   if(kalici.KaydetmeBicimi==KaydetmeBicimi.StandartPencere||kalici.KaydetmeBicimi==KaydetmeBicimi.BagimsizBilesen)KayitDosyaKaniti.Sakla(islem,gercekYol);
+   if(kalici.KaydetmeBicimi==KaydetmeBicimi.StandartPencere||kalici.KaydetmeBicimi==KaydetmeBicimi.BagimsizBilesen)
+   {
+    KayitDosyaKaniti.Sakla(islem,gercekYol);
+    islem.KayitAnindaDogrulandi=ArkaPlanSonucu;
+   }
    islem.GercekDosya=Path.GetFullPath(gercekYol);islem.Asama="OzelAdIptalBekliyor";gunluk.Yaz(islem);
    if(KayitDosyaKaniti.Var(islem))KayitOlayTanisi.Yaz("KayitKanitiSaklandi","islem="+islem.IslemId+" asama="+islem.Asama+" boyut="+islem.KayitBoyutu+" sha256="+islem.KayitSHA256);
-   OzelAdIptaliniTekrarDene(islem);
+   if(ArkaPlanSonucu)merkezSonucunuUyar();else OzelAdIptaliniTekrarDene(islem);
   }
   public void OzelAdIptaliniTekrarDene(KaydetmeIslemi islem)
   {
@@ -80,10 +89,20 @@ namespace Etiket.SolidWorks
    if(islem.Asama=="Onaylandi")return;
    if(islem.Asama!="Ayrildi"&&islem.Asama!="Kaydedildi")throw new InvalidOperationException("Bu işlem kaydetme onayı beklemiyor.");
    if(!DosyaAdiKurali.AyniYol(islem.HedefDosya,gercekYol)||!File.Exists(gercekYol))throw new IOException("Kaydedilen hedef doğrulanamadı; merkezi onay gönderilmedi.");
+   if(ArkaPlanSonucu)
+   {
+    KayitDosyaKaniti.Sakla(islem,gercekYol);
+    islem.KlasikKayitDogrulandi=true;
+    islem.KayitAnindaDogrulandi=true;
+   }
    islem.Asama="Kaydedildi";gunluk.Yaz(islem);
-   OnayIsteginiGonder(islem);
+   OnayiBitir(islem);
   }
-  void OnayIsteginiGonder(KaydetmeIslemi islem)
+  void OnayiBitir(KaydetmeIslemi islem)
+  {
+   if(ArkaPlanSonucu)merkezSonucunuUyar();else OnayIsteginiGonder(islem);
+  }
+  internal void OnayIsteginiGonder(KaydetmeIslemi islem)
   {
    servis.Onayla(islem.IslemId,Path.GetFileName(islem.HedefDosya));
    islem.Asama="Onaylandi";gunluk.Yaz(islem);
@@ -95,10 +114,11 @@ namespace Etiket.SolidWorks
     ||(kalici.Asama!="NativeYazimBasladi"&&kalici.Asama!="BagimsizYazimBasladi")||islem.Asama!=kalici.Asama
     ||!DosyaAdiKurali.AyniYol(kalici.HedefDosya,gercekYol)||!DosyaAdiKurali.AyniYol(kalici.GercekDosya,gercekYol))throw new IOException("Doğrulanmış kayıt hedefi/aşaması uyuşmuyor.");
    KayitDosyaKaniti.Sakla(islem,gercekYol);
+   islem.KayitAnindaDogrulandi=ArkaPlanSonucu;
    islem.Asama="Kaydedildi";gunluk.Yaz(islem); // Kanıt ve onay niyeti tek atomik günlükte.
    KayitOlayTanisi.Yaz("KayitKanitiSaklandi","islem="+islem.IslemId+" asama="+islem.Asama+" boyut="+islem.KayitBoyutu+" sha256="+islem.KayitSHA256);
    if(!DosyaAdiKurali.AyniYol(islem.HedefDosya,gercekYol)||!File.Exists(gercekYol))throw new IOException("Kaydedilen hedef dogrulanamadi; merkezi onay gonderilmedi.");
-   OnayIsteginiGonder(islem); // Kaydedildi+kanit zaten kalici; ayni asama ikinci kez yazilmaz.
+   OnayiBitir(islem);
   }
   public KaydetmeIslemi SonDurumuOku(Guid id)=>gunluk.Oku(id);
   public void IptaliYereldeBeklet(KaydetmeIslemi islem)
@@ -111,6 +131,7 @@ namespace Etiket.SolidWorks
     throw new InvalidOperationException("Yazımı başlamış veya belirsiz işlem pencere iptaliyle serbest bırakılamaz.");
    kalici.Asama="IptalBekliyor";gunluk.Yaz(kalici);islem.Asama=kalici.Asama;
    KayitOlayTanisi.Yaz("YerelIptalKuyrukta","islem="+islem.IslemId);
+   merkezSonucunuUyar?.Invoke();
   }
   public void IptalEt(KaydetmeIslemi islem)
   {
@@ -118,6 +139,7 @@ namespace Etiket.SolidWorks
    if(kaliciAsama=="NativeYazimBasladi"||kaliciAsama=="BagimsizKuyrukta"||kaliciAsama=="BagimsizYazimBasladi"||kaliciAsama=="Kaydedildi"||kaliciAsama=="Onaylandi")throw new InvalidOperationException("Kayıt sırasındaki, yazılmış veya sonucu belirsiz işlem otomatik iptal edilemez.");
    if(islem.Asama=="BagimsizYazimBasladi"||islem.Asama=="Kaydedildi"||islem.Asama=="Onaylandi")throw new InvalidOperationException("Kaydedilmiş işlem otomatik iptal edilemez.");
    if(islem.Asama=="Iptal")return;
+   if(ArkaPlanSonucu){IptaliYereldeBeklet(islem);return;}
    islem.Asama="IptalBekliyor";gunluk.Yaz(islem);servis.IptalEt(islem.IslemId);islem.Asama="Iptal";gunluk.Yaz(islem);
   }
  }

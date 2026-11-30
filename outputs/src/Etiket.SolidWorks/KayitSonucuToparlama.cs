@@ -20,6 +20,13 @@ namespace Etiket.SolidWorks
    }
   }
   public static bool Var(KaydetmeIslemi i)=>i.KayitBoyutu>0&&Regex.IsMatch(i.KayitSHA256??"",@"\A[A-F0-9]{64}\z")&&DateTimeOffset.TryParse(i.KayitKanitiZamani,out _);
+  internal static void PaylasimliDogrula(KaydetmeIslemi beklenen)
+  {
+   var okunan=new KaydetmeIslemi();
+   Sakla(okunan,beklenen.GercekDosya);
+   if(okunan.KayitBoyutu!=beklenen.KayitBoyutu||okunan.KayitSHA256!=beklenen.KayitSHA256)
+    throw new IOException("Dosya başarılı kayıt kanıtıyla eşleşmiyor; merkezi sonuç gönderilmedi.");
+  }
   public static FileStream DogrulaVeKilitle(KaydetmeIslemi i)
   {
    if(!Var(i))throw new IOException("Bu işlemde kalıcı başarılı kayıt kanıtı yok; elle inceleme gerekli.");
@@ -33,9 +40,11 @@ namespace Etiket.SolidWorks
   readonly KaliciIslemGunlugu gunluk;readonly KaydetmeIslemYoneticisi yonetici;
   public KayitSonucuToparlama(KaliciIslemGunlugu gunluk,KaydetmeIslemYoneticisi yonetici){this.gunluk=gunluk;this.yonetici=yonetici;}
   public static bool Uygun(KaydetmeIslemi i)=>
-   (i.KaydetmeBicimi==KaydetmeBicimi.StandartPencere||i.KaydetmeBicimi==KaydetmeBicimi.BagimsizBilesen)
+   (i.KaydetmeBicimi==KaydetmeBicimi.StandartPencere||i.KaydetmeBicimi==KaydetmeBicimi.BagimsizBilesen
+    ||(i.KlasikKayitDogrulandi&&(i.KaydetmeBicimi==KaydetmeBicimi.FarkliKaydet||i.KaydetmeBicimi==KaydetmeBicimi.KopyaVeDevam||i.KaydetmeBicimi==KaydetmeBicimi.KopyaVeAc)))
    &&(i.Asama=="Kaydedildi"||i.Asama=="OzelAdIptalBekliyor")&&KayitDosyaKaniti.Var(i);
-  public KaydetmeIslemi Tamamla(Guid id)
+  public KaydetmeIslemi Tamamla(Guid id)=>Tamamla(id,true);
+  internal KaydetmeIslemi Tamamla(Guid id,bool dosyayiMerkezBoyuncaKilitle)
   {
    var i=gunluk.Oku(id);
    if(i.Asama=="Onaylandi"||i.Asama=="Iptal")return i; // Eski iptal yeni numara sahibini etkilemez.
@@ -45,9 +54,12 @@ namespace Etiket.SolidWorks
     ||!string.Equals(Path.GetFileName(i.GercekDosya),BagimsizDosyaAdiKurali.Tamamla(Path.GetFileName(i.GercekDosya),i.BelgeTuru),StringComparison.Ordinal))throw new IOException("İşlem hedefi veya belge türü kanıtla uyuşmuyor.");
    var otomatik=KaydedilenAdKurali.MerkeziAdMi(i.AyrilanDosyaAdi,Path.GetFileName(i.GercekDosya));
    if((i.Asama=="Kaydedildi")!=otomatik)throw new IOException("Onay/iptal niyeti son dosya adıyla uyuşmuyor.");
-   using(KayitDosyaKaniti.DogrulaVeKilitle(i))
+   // Bu adayda kaydı yapan olay, dosya/yol/referans doğrulamasını kaydetme anında
+   // kalıcılaştırır. Sonraki normal Ctrl+S daha önce tamamlanmış CAD yazımını geri almaz.
+   if(!i.KayitAnindaDogrulandi&&!dosyayiMerkezBoyuncaKilitle)KayitDosyaKaniti.PaylasimliDogrula(i);
+   using(var kanit=dosyayiMerkezBoyuncaKilitle&&!i.KayitAnindaDogrulandi?KayitDosyaKaniti.DogrulaVeKilitle(i):null)
    {
-    if(otomatik)yonetici.KaydetmeTamamlandi(i,i.GercekDosya);
+    if(otomatik)yonetici.OnayIsteginiGonder(i);
     else yonetici.OzelAdIptaliniTekrarDene(i);
    }
    return i;

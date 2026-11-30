@@ -3,11 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 namespace Etiket.SolidWorks
 {
  internal sealed class NativeAdDenemePenceresi:IDisposable
  {
-  readonly NativeAdDenemeIslemi islem;
+  NativeAdDenemeIslemi islem;
+  readonly KaydetmeIslemYoneticisi yonetici;
+  Task<string> adHazirligi;
+  NativeAdDenemeIslemi hazirlananIslem;
+  System.Windows.Forms.Timer adSayaci;
+  Exception adHatasi;
+  string beklenenTur;
   readonly HookIsleyici hookIsleyici;
   readonly AltPencereIsleyici altIsleyici;
   readonly HashSet<IntPtr> pencereler=new HashSet<IntPtr>();
@@ -54,27 +61,38 @@ namespace Etiket.SolidWorks
   {get{try{return File.Exists(Path.Combine(EklentiAyarlari.KullaniciKlasoru,"NativeAdDenemesi.acik"));}catch(Exception){return false;}}}
   public static bool GercekKayitAcik=>File.Exists(Path.Combine(EklentiAyarlari.KullaniciKlasoru,"BagimsizKayit.acik"));
   public static bool StandartKayitAcik=>File.Exists(Path.Combine(EklentiAyarlari.KullaniciKlasoru,"StandartKayit.acik"));
-  public bool Aktif=>islem.Aktif&&hook!=IntPtr.Zero;
-  public bool RezervasyonBekliyor=>islem.Aktif;
+  public bool Aktif=>hook!=IntPtr.Zero&&(islem.Aktif||adHazirligi!=null||adHatasi!=null);
+  public bool RezervasyonBekliyor=>islem.Aktif||adHazirligi!=null||adHatasi!=null;
   public bool KapaliPencereSonucuBekliyor=>pencereKapandi||(izlenenDialog!=IntPtr.Zero&&!IsWindow(izlenenDialog));
-  public bool KapanisTakibiVar=>izlenenDialog!=IntPtr.Zero&&islem.Aktif;
+  public bool KapanisTakibiVar=>izlenenDialog!=IntPtr.Zero&&RezervasyonBekliyor;
   public string KapanisTanisi=>"devret="+devretHazir+" kapandi="+KapaliPencereSonucuBekliyor;
   public bool KaynakEslesiyor(string kaynak)=>string.Equals(bekleyenKaynak,kaynak??"",StringComparison.OrdinalIgnoreCase);
   public bool IptalEslesiyor(string kaynak)=>KaynakEslesiyor(kaynak)
    ||(!string.IsNullOrEmpty(otomatikAd)&&string.Equals(Path.GetFileNameWithoutExtension(kaynak??""),otomatikAd,StringComparison.OrdinalIgnoreCase));
   public NativeAdDenemePenceresi(KaydetmeIslemYoneticisi yonetici)
-  {islem=new NativeAdDenemeIslemi(yonetici,i=>yonetici.IptaliYereldeBeklet(i));hookIsleyici=Hook;altIsleyici=AltPencere;}
+  {this.yonetici=yonetici;yenidenTasarlananAkis=yonetici?.ArkaPlanSonucu==true;islem=YeniIslem();hookIsleyici=Hook;altIsleyici=AltPencere;}
+  NativeAdDenemeIslemi YeniIslem()=>new NativeAdDenemeIslemi(yonetici,i=>yonetici.IptaliYereldeBeklet(i));
+  readonly bool yenidenTasarlananAkis;
   public void Hazirla(string tur,string kaynak,Action<KaydetmeIslemi,string> kayit=null,Action<string> bildir=null,bool standartKayit=false)
   {
-   try
-   {
    islem.KayitSonucunuAl();
-   if((islem.Aktif||oncekiDurumlar.Count>0)&&!KaynakEslesiyor(kaynak))throw new InvalidOperationException("Önce önceki belgenin kayıt penceresini tamamlayın.");
+   if(adHazirligi!=null||adHatasi!=null)
+   {
+    if(KaynakEslesiyor(kaynak))return;
+    throw new InvalidOperationException("Önce açık kayıt penceresini kapatın.");
+   }
+   if(islem.Aktif||oncekiDurumlar.Count>0)
+   {
+    if(!KaynakEslesiyor(kaynak))throw new InvalidOperationException("Önce önceki belgenin kayıt penceresini tamamlayın.");
+    if(yenidenTasarlananAkis&&hook!=IntPtr.Zero)return; // Aynı pencere için ikinci rezervasyon açma.
+   }
    if(islem.KaydaDevredildi)
    {
     KayitOlayTanisi.Yaz("NativeKayitBekliyor","islem="+islem.IslemId+" asama="+islem.BekleyenAsama);
     throw new InvalidOperationException("Önceki kayıt sonucu bekleniyor; işlem kimliği korundu. İşlem: "+islem.IslemId+". Aşama: "+islem.BekleyenAsama);
    }
+   try
+   {
    this.kayit=kayit;this.bildir=bildir;this.standartKayit=standartKayit;disAktarimYetkili=false;disAktarimAdi=false;nativeKomutYetkili=false;devretHazir=false;devredilen=null;iptalIstendi=false;pencereKapandi=false;izlenenDialog=IntPtr.Zero;
    bekleyenKaynak=kaynak??"";
    if(hook==IntPtr.Zero)
@@ -84,12 +102,67 @@ namespace Etiket.SolidWorks
    }
    if(girdiKoruyucusu==null)girdiKoruyucusu=new NativeKaydetGirdiKoruyucusu(KaydetIstendi);
    otomatikAd="";adDurumu=new NativeAdAlaniDurumu();
-   var klasor=Path.GetDirectoryName(kaynak??"");
-   if(!Directory.Exists(klasor))klasor=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-   otomatikAd=Path.GetFileNameWithoutExtension(islem.Hazirla(tur,klasor,kayit!=null,standartKayit));
-   KayitOlayTanisi.Yaz("NativeAdAyrildi","islem="+islem.IslemId+" ad="+otomatikAd+" mod="+(standartKayit?"standart-kayit":kayit==null?"sadece-pencere":"bagimsiz-kayit"));
+   beklenenTur=tur;
+   if(yenidenTasarlananAkis)AdiArkaPlandaHazirla();
+   else otomatikAd=RezervasyonAl(islem,tur,kaynak,kayit!=null,standartKayit);
+   if(!yenidenTasarlananAkis)AdAyrildi();
    }
    catch{Dispose();throw;}
+  }
+  string RezervasyonAl(NativeAdDenemeIslemi aday,string tur,string kaynak,bool gercek,bool standart)
+  {
+   var klasor=Path.GetDirectoryName(kaynak??"");
+   if(!Directory.Exists(klasor))klasor=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+   return Path.GetFileNameWithoutExtension(aday.Hazirla(tur,klasor,gercek,standart,hazirlikHatasindaIptal:true));
+  }
+  void AdAyrildi()=>KayitOlayTanisi.Yaz("NativeAdAyrildi","islem="+islem.IslemId+" ad="+otomatikAd+" mod="+(standartKayit?"standart-kayit":kayit==null?"sadece-pencere":"bagimsiz-kayit"));
+  void AdiArkaPlandaHazirla()
+  {
+   if(adHazirligi!=null)return;
+   adHatasi=null;
+   var aday=YeniIslem();var tur=beklenenTur;var kaynak=bekleyenKaynak;var gercek=kayit!=null;var standart=standartKayit;
+   hazirlananIslem=aday;
+   adHazirligi=Task.Run(()=>RezervasyonAl(aday,tur,kaynak,gercek,standart));
+   if(adSayaci==null)
+   {
+    adSayaci=new System.Windows.Forms.Timer{Interval=100};
+    adSayaci.Tick+=(s,e)=>AdHazirliginiAl();
+    adSayaci.Start();
+   }
+  }
+  void AdHazirliginiAl()
+  {
+   if(adHazirligi==null||!adHazirligi.IsCompleted)return;
+   var sonuc=adHazirligi;var aday=hazirlananIslem;
+   adHazirligi=null;hazirlananIslem=null;
+   adSayaci.Stop();adSayaci.Dispose();adSayaci=null;
+   try
+   {
+    otomatikAd=sonuc.GetAwaiter().GetResult();islem=aday;AdAyrildi();
+    foreach(var d in new List<PencereDurumu>(oncekiDurumlar.Values))
+    {
+     if(!IsWindow(d.Edit))continue;
+     if(DisAktarimKurali.HariciFiltreMi(SeciliFiltre(d.Dialog)))FormatAdiniGuncelle(d.Dialog);
+     else SendMessage(d.Edit,0x000C,IntPtr.Zero,otomatikAd);
+     SendMessage(d.Edit,0x00CF,IntPtr.Zero,IntPtr.Zero);
+    }
+   }
+   catch(Exception hata)
+   {adHatasi=hata;KayitOlayTanisi.Yaz("AdHazirlanamadi",hata.ToString());}
+  }
+  void AdHazirliginiBirak()
+  {
+   adSayaci?.Stop();adSayaci?.Dispose();adSayaci=null;adHatasi=null;
+   var aday=hazirlananIslem;
+   var sonuc=adHazirligi;
+   hazirlananIslem=null;adHazirligi=null;
+   if(sonuc==null)return;
+   sonuc.ContinueWith(t=>
+   {
+    if(t.IsFaulted){var gozlenen=t.Exception;return;}
+    try{aday.IptalEt();}
+    catch(Exception hata){KayitOlayTanisi.Yaz("AyrilanAdIptalBekliyor","islem="+aday.IslemId+" "+hata);}
+   },TaskScheduler.Default);
   }
   IntPtr Hook(int kod,IntPtr w,IntPtr l)
   {
@@ -116,7 +189,7 @@ namespace Etiket.SolidWorks
    girdiKoruyucusu.Bagla(dialog,kaydet,edit);
    AdAlaniniBagla(edit);
    if(!string.IsNullOrEmpty(otomatikAd))SendMessage(edit,0x000C,IntPtr.Zero,otomatikAd);
-   SendMessage(edit,0x00CF,IntPtr.Zero,IntPtr.Zero);
+   SendMessage(edit,0x00CF,new IntPtr(adHazirligi!=null?1:0),IntPtr.Zero);
    EnableWindow(kaydet,kayit!=null);
    var metin=new StringBuilder(256);GetWindowText(edit,metin,metin.Capacity);
    KayitOlayTanisi.Yaz("NativeAdYazildi","beklenen="+otomatikAd+" okunan="+metin+" Kaydet="+(kayit==null?"kapali":"acik"));
@@ -247,6 +320,7 @@ namespace Etiket.SolidWorks
    NativeDosyaAdiAktarimi.Esitle(dialog,d.Edit,ad);
    // Henuz CAD yazimi devredilmedi. Kullanilmayan rezervasyon iptal edilir;
    // ag hatasinda IptalBekliyor kalici kalir, export icin yeni numara alinmaz.
+   AdHazirliginiBirak();
    try{islem.IptalEt();}catch(Exception hata){KayitOlayTanisi.Yaz("DisAktarimIptalBekliyor","islem="+islem.IslemId+" "+hata.Message);}
    disAktarimSonAd=ad;disAktarimFiltre=filtre;disAktarimYetkili=true;disAktarimAdi=true;
    KayitOlayTanisi.Yaz("DisAktarimNativeKaydet","kaynak="+bekleyenKaynak+" hedefAd="+ad+" merkeziKayit=yok");
@@ -265,6 +339,14 @@ namespace Etiket.SolidWorks
    try
    {
     if(DisAktarimiBaslat(dialog))return;
+    if(yenidenTasarlananAkis&&!islem.Aktif)
+    {
+     if(adHazirligi!=null){KayitOlayTanisi.Yaz("AdHazirligiSuruyor",beklenenTur);return;}
+     var hata=adHatasi;
+     AdiArkaPlandaHazirla();
+     if(hata!=null)bildir?.Invoke("Merkezden etiket alınamadı. Dosya yazılmadı. Bağlantı yeniden kontrol ediliyor. "+hata.Message);
+     return;
+    }
     if(!islem.Aktif||islem.BekleyenAsama=="IptalBekliyor")
     {
      // Export secenekleri iptal edilip ayni pencerede yerel CAD'e donulebilir.
@@ -321,6 +403,7 @@ namespace Etiket.SolidWorks
    KayitOlayTanisi.Yaz("NativeKayitHatasi",h.ToString());
    bildir?.Invoke((standartKayit?"Standart":"Bağımsız")+" kayıt başlatılamadı: "+h.Message);
   }
+  public KaydetmeIslemi DevreHazirIslem=>devretHazir?devredilen:null;
   public Action KayitKapanisiniAl()
   {
    if(!devretHazir)return null;
@@ -328,7 +411,7 @@ namespace Etiket.SolidWorks
    return ()=>
    {
     if(IsWindow(d))throw new IOException("Native kayıt penceresi kapanmadı; CAD yazımı başlatılmadı.");
-    try{k(i,ad);}finally{islem.KayitSonucunuAl();}
+    try{k(i,ad);}finally{if(!yenidenTasarlananAkis)islem.KayitSonucunuAl();}
    };
   }
   public void KayitSonucunuAl()=>islem.KayitSonucunuAl();
@@ -336,6 +419,11 @@ namespace Etiket.SolidWorks
   {
    islem.KayitSonucunuAl();
    islem.PencereIptaliniTamamla(iptalIstendi);
+   if(yenidenTasarlananAkis)
+   {
+    if(!islem.KaydaDevredildi&&KapaliPencereSonucuBekliyor)islem.IptalEt();
+    islem.DevredileniBirak();
+   }
   }
   void HedefIzlemeyiDurdur()
   {
@@ -351,6 +439,7 @@ namespace Etiket.SolidWorks
   {
    if(girdiKoruyucusu!=null){girdiKoruyucusu.Dispose();girdiKoruyucusu=null;}
    kayitDogrulaniyor=false;
+   AdHazirliginiBirak();
    nativeKomutYetkili=false;
    if(oncekiDurumlar.ContainsKey(kayitDialog)&&IsWindow(kayitDialog))EnableWindow(kayitDialog,true);
    HedefIzlemeyiDurdur();
