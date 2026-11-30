@@ -1,0 +1,36 @@
+<odoo>
+  <record id="copilot_product_technical_files" model="ir.ui.view">
+    <field name="name">product.template.copilot.technical.files</field>
+    <field name="model">product.template</field>
+    <field name="inherit_id" ref="product.product_template_only_form_view"/>
+    <field name="arch" type="xml">
+      <xpath expr="//sheet/notebook" position="inside">
+        <page string="Teknik dosyalar" name="copilot_technical_files">
+          <group>
+            <field name="x_pronom_technical_pdf_filename" invisible="1"/>
+            <field name="x_pronom_technical_pdf" filename="x_pronom_technical_pdf_filename" string="Teknik resim (PDF)"/>
+            <field name="x_pronom_copilot_pdf_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_step_filename" invisible="1"/>
+            <field name="x_pronom_technical_step" filename="x_pronom_technical_step_filename" string="STEP"/>
+            <field name="x_pronom_copilot_step_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_dxf_filename" invisible="1"/>
+            <field name="x_pronom_technical_dxf" filename="x_pronom_technical_dxf_filename" string="DXF"/>
+            <field name="x_pronom_copilot_dxf_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_native_filename" invisible="1"/>
+            <field name="x_pronom_technical_native" filename="x_pronom_technical_native_filename" string="SolidWorks"/>
+            <field name="x_pronom_copilot_native_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_edrawings_filename" invisible="1"/>
+            <field name="x_pronom_technical_edrawings" filename="x_pronom_technical_edrawings_filename" string="eDrawings"/>
+            <field name="x_pronom_copilot_edrawings_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_parasolid_filename" invisible="1"/>
+            <field name="x_pronom_technical_parasolid" filename="x_pronom_technical_parasolid_filename" string="Parasolid"/>
+            <field name="x_pronom_copilot_parasolid_variants" readonly="1" nolabel="1" class="o_full_width"/>
+            <field name="x_pronom_technical_stl_filename" invisible="1"/>
+            <field name="x_pronom_technical_stl" filename="x_pronom_technical_stl_filename" string="STL"/>
+            <field name="x_pronom_copilot_stl_variants" readonly="1" nolabel="1" class="o_full_width"/>
+          </group>
+        </page>
+      </xpath>
+    </field>
+  </record>
+</odoo>
